@@ -82,10 +82,11 @@ function verifyCommissionReferences(items: Item[], references = items) {
     const sale = item.commissionFor === null ? null : references.find(candidate => candidate.id === item.commissionFor);
     if (item.commissionFor !== null && (!sale || sale.category !== 'income' || !sourceTokens(item.source).includes(sourceTokens(sale.source)))) invalid('提成关联销售缺少完整原文依据。');
     if (item.unitPrice !== null) {
-      if (!sale || sale.quantity === null || sale.quantityUnit !== '束' || item.quantity !== sale.quantity || item.quantityUnit !== '束') invalid('每束提成必须关联数量明确的花束销售。');
+      const unit = item.quantityUnit;
+      if (!sale || sale.quantity === null || (unit !== '束' && unit !== '套') || sale.quantityUnit !== unit || item.quantity !== sale.quantity) invalid('计件提成必须关联数量和单位明确的销售。');
       const normalized = item.source.normalize('NFKC');
-      const perUnit = [...normalized.matchAll(/(?:每\s*束\s*(?:提成)?\s*[:：]?\s*(-?\d+(?:\.\d+)?)|提成\s*[:：]?\s*(-?\d+(?:\.\d+)?)\s*元?\s*[\/／]\s*束)/gu)];
-      if (!perUnit.some(match => cents(match[1] ?? match[2]) === cents(item.unitPrice!))) invalid('每束提成单价缺少原文明示，不能把总提成乘销量。');
+      const pattern = new RegExp(`(?:每\\s*${unit}\\s*(?:提成)?\\s*[:：]?\\s*(-?\\d+(?:\\.\\d+)?)|提成\\s*[:：]?\\s*(-?\\d+(?:\\.\\d+)?)\\s*元?\\s*[／/]\\s*${unit})`, 'gu');
+      if (![...normalized.matchAll(pattern)].some(match => cents(match[1] ?? match[2]) === cents(item.unitPrice!))) invalid('提成单价缺少原文明示，不能把总提成乘销量。');
       if (item.amount === null) verifyMissingAmount({ ...item, quantity: null, source: sourceTokens(item.source).replace(sourceTokens(sale.source), '') });
     } else {
       if (item.quantity !== null || item.quantityUnit !== null) invalid('总提成不应带有推算数量或单位。');

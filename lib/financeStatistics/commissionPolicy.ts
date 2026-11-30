@@ -1,9 +1,9 @@
-import { money, safe, sum } from './money';
+import { money, multiply, safe, sum } from './money';
 import type { Detail, Item } from './ledger';
 
 export type CommissionCheck = { status: 'matched' | 'mismatch' | 'incomplete' | 'inferred'; message: string };
 export type CalculatedEntry = { recordIndex: number; item: Item; detail: Detail };
-const DEFAULT_RATES = new Map([[28800, 4000], [36800, 6000]]);
+const DEFAULT_RATES = new Map([[28800, 3000], [36800, 5000]]);
 function saleKey(entry: CalculatedEntry) { return `${entry.recordIndex}:${entry.item.id}`; }
 function hasKnownAmount(item: Item) { return item.amount !== null || (item.unitPrice !== null && item.quantity !== null); }
 function conflictsWithDailyPacket(source: string) {
@@ -55,7 +55,7 @@ export function applyCommissionPolicy(entries: CalculatedEntry[], sources: strin
         const descriptions = known.map(entry => coveredByCommission(entry)
           ? `原文${money(entry.detail.amountCents)}已含于其他提成`
           : entry.detail.unitPriceCents !== null && entry.detail.quantity !== null
-            ? `${entry.detail.quantity}束×${money(entry.detail.unitPriceCents)}`
+            ? `${entry.detail.quantity}${entry.detail.quantityUnit ?? ''}×${money(entry.detail.unitPriceCents)}`
             : money(entry.detail.amountCents));
         formula.push(`${sale.item.label}注明提成(${descriptions.join('＋')})`);
         continue;
@@ -63,7 +63,8 @@ export function applyCommissionPolicy(entries: CalculatedEntry[], sources: strin
       // A blank annotation does not override an otherwise applicable default.
     }
     const { unitPriceCents, quantity, quantityUnit } = sale.detail;
-    if (quantityUnit !== null && quantityUnit !== '束') continue;
+    const isBouquetPackage = unitPriceCents === 28800 && quantityUnit === '套' && sale.item.source.includes('花束');
+    if (quantityUnit !== null && quantityUnit !== '束' && !isBouquetPackage) continue;
     if (unitPriceCents === null || quantity === null || quantityUnit === null) {
       missing.push(`${sale.item.label}缺少单价、数量或花束单位`);
       continue;
@@ -77,13 +78,13 @@ export function applyCommissionPolicy(entries: CalculatedEntry[], sources: strin
       missing.push(`${sale.item.label}的默认提成可能已含于未注明归属的提成，为免重复未叠加补算`);
       continue;
     }
-    const value = safe(rate * quantity);
+    const value = multiply(rate, quantity);
     expectedParts.push(value);
-    formula.push(`${quantity}束×${money(rate)}`);
+    formula.push(`${quantity}${quantityUnit}×${money(rate)}`);
     if (!hasPacket) generated.push({
       label: `${money(unitPriceCents)}元花束默认提成`, category: 'commission', amountCents: value,
-      unitPriceCents: rate, quantity, quantityUnit: '束', source: sale.item.source, included: false,
-      accountingNote: `按${money(unitPriceCents)}元花束每束${money(rate)}元补算：${quantity}束×${money(rate)}元＝${money(value)}元`,
+      unitPriceCents: rate, quantity, quantityUnit, source: sale.item.source, included: false,
+      accountingNote: `按${money(unitPriceCents)}元花束每${quantityUnit}${money(rate)}元补算：${quantity}${quantityUnit}×${money(rate)}元＝${money(value)}元`,
     });
   }
   for (const entry of unlinked) {
